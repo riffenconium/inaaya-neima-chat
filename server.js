@@ -6,6 +6,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3');
+const webpush = require('web-push');
 
 const app = express();
 const server = http.createServer(app);
@@ -31,6 +32,57 @@ db.exec(`
   )
 `);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL
+  )
+`);
+
+// Web Push (VAPID keys from env, otherwise generated once and kept in the data dir)
+function loadVapid() {
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    return { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
+  }
+  const file = path.join(DATA_DIR, 'vapid.json');
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  const keys = webpush.generateVAPIDKeys();
+  fs.writeFileSync(file, JSON.stringify(keys));
+  return keys;
+}
+const vapid = loadVapid();
+webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', vapid.publicKey, vapid.privateKey);
+
+function notifyUser(username, payload) {
+  const subs = db.prepare('SELECT * FROM push_subscriptions WHERE username = ?').all(username);
+  subs.forEach((s) => {
+    webpush
+      .sendNotification(
+        { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+        JSON.stringify(payload)
+      )
+      .catch((err) => {
+        if (err.statusCode === 404 || err.statusCode === 410) {
+          db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(s.endpoint);
+        } else {
+          console.error('Push failed:', err.statusCode || err.message);
+        }
+      });
+  });
+}
+
+function previewText(m) {
+  switch (m.type) {
+    case 'image': return 'Sent a photo';
+    case 'video': return 'Sent a video';
+    case 'audio': return 'Sent a voice message';
+    case 'file': return 'Sent a file';
+    default: return (m.content || '').slice(0, 140);
+  }
+}
+
 // Users
 const USERS = {
   Inaaya: 'Inaaya786',
@@ -49,6 +101,11 @@ const sessionMiddleware = session({
 app.use(sessionMiddleware);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.get('/sw.js', (_req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.set('Service-Worker-Allowed', '/');
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+});
 app.use(express.static('public'));
 app.use('/uploads', express.static(UPLOADS_DIR));
 
@@ -96,6 +153,31 @@ app.get('/chat', requireAuth, (_req, res) => {
 
 app.get('/api/me', requireAuth, (req, res) => {
   res.json({ user: req.session.user, isAdmin: req.session.user === 'admin' });
+});
+
+app.get('/api/push/key', requireAuth, (_req, res) => {
+  res.json({ key: vapid.publicKey });
+});
+
+app.post('/api/push/subscribe', requireAuth, (req, res) => {
+  const user = req.session.user;
+  if (user === 'admin') return res.status(403).json({ error: 'Forbidden' });
+  const sub = req.body && req.body.subscription;
+  if (!sub || !sub.endpoint || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) {
+    return res.status(400).json({ error: 'Bad subscription' });
+  }
+  db.prepare(
+    'INSERT OR REPLACE INTO push_subscriptions (endpoint, username, p256dh, auth) VALUES (?, ?, ?, ?)'
+  ).run(sub.endpoint, user, sub.keys.p256dh, sub.keys.auth);
+  res.json({ ok: true });
+});
+
+app.post('/api/push/unsubscribe', requireAuth, (req, res) => {
+  const endpoint = req.body && req.body.endpoint;
+  if (endpoint) {
+    db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND username = ?').run(endpoint, req.session.user);
+  }
+  res.json({ ok: true });
 });
 
 app.get('/api/messages', requireAuth, (_req, res) => {
@@ -180,6 +262,11 @@ io.on('connection', (socket) => {
     );
     const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(result.lastInsertRowid);
     io.emit('new-message', message);
+
+    const recipient = user === 'Inaaya' ? 'Neima' : user === 'Neima' ? 'Inaaya' : null;
+    if (recipient) {
+      notifyUser(recipient, { title: user, body: previewText(message), tag: 'chat', url: '/chat' });
+    }
   });
 
   socket.on('typing', () => {

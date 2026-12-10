@@ -43,9 +43,63 @@
         otherUser = currentUser === 'Inaaya' ? 'Neima' : 'Inaaya';
         chatWithEl.textContent = otherUser;
         avatarEl.textContent = otherUser[0];
+        initPush();
       }
       loadMessages();
     });
+
+  // ========== PWA + PUSH ==========
+
+  const notifyBtn = document.getElementById('notify-btn');
+
+  function urlBase64ToUint8Array(b64) {
+    const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+
+  async function subscribePush() {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const { key } = await (await fetch('/api/push/key')).json();
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(key),
+      });
+    }
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: sub.toJSON() }),
+    });
+  }
+
+  function initPush() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('/sw.js').then(() => {
+      if (!('PushManager' in window) || !('Notification' in window)) {
+        // iOS Safari outside the installed app has no push
+        notifyBtn.style.display = 'inline-block';
+        notifyBtn.textContent = 'Add to Home Screen for notifications';
+        notifyBtn.onclick = () =>
+          alert('On iPhone: tap Share, then "Add to Home Screen", then open the app from your home screen and enable notifications.');
+        return;
+      }
+      if (Notification.permission === 'granted') {
+        subscribePush().catch(console.error);
+      } else if (Notification.permission === 'default') {
+        notifyBtn.style.display = 'inline-block';
+        notifyBtn.onclick = async () => {
+          const perm = await Notification.requestPermission();
+          if (perm === 'granted') {
+            await subscribePush().catch(console.error);
+            notifyBtn.style.display = 'none';
+          }
+        };
+      }
+    });
+  }
 
   // Load message history
   function loadMessages() {
