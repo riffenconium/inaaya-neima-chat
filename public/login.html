@@ -30,6 +30,11 @@
     if (location.search.includes('error=1')) {
       document.getElementById('error').style.display = 'block';
     }
+    if (location.search.includes('error=2')) {
+      var e = document.getElementById('error');
+      e.textContent = 'Too many attempts. Try again in 15 minutes.';
+      e.style.display = 'block';
+    }
   </script>
 </body>
 </html>

@@ -371,6 +371,23 @@
       });
     }
 
+    if (!isAdmin && msg.sender === currentUser) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'msg-delete';
+      del.title = 'Delete';
+      del.textContent = 'Delete';
+      del.addEventListener('click', () => {
+        if (!confirm('Delete this message for both of you?')) return;
+        fetch('/api/messages/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: [msg.id] }),
+        });
+      });
+      div.querySelector('.time').appendChild(del);
+    }
+
     messagesEl.appendChild(div);
   }
 
