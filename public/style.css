@@ -770,3 +770,23 @@ html, body {
     border-radius: 16px;
   }
 }
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.msg-delete {
+  background: none;
+  border: none;
+  color: #b0b0bd;
+  font-size: 11px;
+  margin-left: 8px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.msg-delete:hover {
+  color: #e74c3c;
+}

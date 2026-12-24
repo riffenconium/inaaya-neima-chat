@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Chat - Inaaya & Neima</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#7c5cbf">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="I & N">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" href="/icon-192.png">
 </head>
 <body class="chat-page">
   <div class="chat-container">
@@ -16,9 +23,12 @@
           <span id="online-status" class="status">offline</span>
         </div>
       </div>
+      <div class="header-right">
+        <button type="button" class="logout-btn" id="notify-btn" style="display:none">Enable notifications</button>
       <form action="/logout" method="POST">
         <button type="submit" class="logout-btn">Logout</button>
       </form>
+      </div>
     </header>
 
     <div class="admin-toolbar" id="admin-toolbar" style="display:none">
